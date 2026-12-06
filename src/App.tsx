@@ -23,7 +23,6 @@ import {
 } from "firebase/firestore";
 
 // --- FIREBASE AYARLARI ---
-// --- FIREBASE AYARLARI ---
 const firebaseConfig = {
   apiKey: "AIzaSyCVeQ-Rj8Kx-YAJtEZs7bqzLkr2hwQrNlo",
   authDomain: "gen-lang-client-0259328350.firebaseapp.com",
@@ -97,6 +96,10 @@ export default function App() {
   const [heroMovie, setHeroMovie] = useState<Movie | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [activeServer, setActiveServer] = useState<'binge' | 'vidlink' | 'vidsrc'>('binge');
+  const [season, setSeason] = useState<number>(1);
+  const [episode, setEpisode] = useState<number>(1);
+
   const [activeCategory, setActiveCategory] = useState<string | number>('trending');
   const [loading, setLoading] = useState<boolean>(false);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
@@ -130,15 +133,12 @@ export default function App() {
 
   // --- BAŞLANGIÇ AYARLARI ---
   useEffect(() => {
-    // Scroll dinleyicisi
     const handleScroll = () => setScrolled(window.scrollY > 10);
     window.addEventListener('scroll', handleScroll);
 
-    // Firebase Auth Dinleyicisi (Kullanıcı giriş çıkışını takip eder)
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        // Kullanıcı giriş yaptıysa Firestore'dan profilini ve listelerini çek
         const userDocRef = doc(db, "users", currentUser.uid);
         const userDocSnap = await getDoc(userDocRef);
         
@@ -149,7 +149,6 @@ export default function App() {
           setWatchHistory(data.watchHistory || []);
         }
       } else {
-        // Çıkış yapıldıysa temizle
         setUserProfile(null);
         setMyList([]);
         setWatchHistory([]);
@@ -163,8 +162,6 @@ export default function App() {
   }, []);
 
   // --- API İŞLEMLERİ ---
-  
-  // Kategori veya Arama değiştiğinde
   useEffect(() => {
     if (activeCategory === 'mylist') {
       setMovies(myList);
@@ -178,9 +175,9 @@ export default function App() {
     setPage(1); 
     
     if (query.trim().length > 0) {
-        // Arama yapılıyor
+      // Arama yapılıyor
     } else {
-        fetchContent(1); 
+      fetchContent(1); 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, myList, watchHistory]); 
@@ -192,7 +189,7 @@ export default function App() {
         setPage(1);
         searchMovies(1);
       } else if (query.trim().length === 0 && movies.length === 0) {
-         fetchContent(1);
+        fetchContent(1);
       }
     }, 500);
     return () => clearTimeout(delayDebounceFn);
@@ -221,15 +218,14 @@ export default function App() {
       if (pageNum === 1) {
         setMovies(results);
         if (activeCategory === 'trending' || !heroMovie) {
-            const validBackdrops = results.filter(m => m.backdrop_path);
-            if (validBackdrops.length > 0) {
-              setHeroMovie(validBackdrops[Math.floor(Math.random() * Math.min(5, validBackdrops.length))]);
-            }
+          const validBackdrops = results.filter(m => m.backdrop_path);
+          if (validBackdrops.length > 0) {
+            setHeroMovie(validBackdrops[Math.floor(Math.random() * Math.min(5, validBackdrops.length))]);
+          }
         }
       } else {
         setMovies(prev => [...prev, ...results]);
       }
-      
     } catch (error) {
       console.error("API Hatası:", error);
     } finally {
@@ -266,9 +262,9 @@ export default function App() {
     setPage(nextPage);
     
     if (query.trim().length > 0) {
-        searchMovies(nextPage);
+      searchMovies(nextPage);
     } else {
-        fetchContent(nextPage);
+      fetchContent(nextPage);
     }
   };
 
@@ -278,7 +274,6 @@ export default function App() {
     setAuthError('');
   };
 
-  // KAYIT OL
   const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
     setAuthLoading(true);
@@ -301,16 +296,13 @@ export default function App() {
     }
 
     try {
-      // 1. Firebase Auth ile kullanıcı oluştur
       const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
       const user = userCredential.user;
 
-      // 2. Profil ismini güncelle
       await updateProfile(user, {
         displayName: `${formData.name} ${formData.surname}`
       });
 
-      // 3. Firestore Veritabanına kullanıcı verilerini kaydet
       const avatarUrl = `https://ui-avatars.com/api/?name=${formData.name}+${formData.surname}&background=db0000&color=fff`;
       const newProfile: UserProfile = {
         uid: user.uid,
@@ -342,7 +334,6 @@ export default function App() {
     }
   };
 
-  // GİRİŞ YAP
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthLoading(true);
@@ -388,31 +379,19 @@ export default function App() {
     }
 
     const exists = myList.some(m => m.id === movie.id);
-    let newList = [];
+    const newList = exists
+      ? myList.filter(m => m.id !== movie.id)
+      : [movie, ...myList];
 
-    // Önce UI'ı güncelle (Hızlı tepki için)
-    if (exists) {
-      newList = myList.filter(m => m.id !== movie.id);
-    } else {
-      newList = [movie, ...myList];
-    }
     setMyList(newList);
 
-    // Sonra Veritabanını Güncelle
     const userDocRef = doc(db, "users", user.uid);
     try {
       if (exists) {
-        await updateDoc(userDocRef, {
-          myList: arrayRemove(movie) // Tam eşleşme gerekir, bazen obje referansı sorunu olabilir. 
-          // Not: Basit arrayRemove obje için bazen çalışmayabilir, en garantisi tüm listeyi set etmektir ama trafik yer.
-          // Burada daha sağlam olması için tüm listeyi güncelliyoruz:
-        });
-        // arrayRemove objelerde sorun çıkarabildiği için garanti yöntem:
+        await updateDoc(userDocRef, { myList: arrayRemove(movie) });
         await setDoc(userDocRef, { myList: newList }, { merge: true }); 
       } else {
-        await updateDoc(userDocRef, {
-          myList: arrayUnion(movie)
-        });
+        await updateDoc(userDocRef, { myList: arrayUnion(movie) });
       }
     } catch (err) {
       console.error("Liste güncellenemedi:", err);
@@ -422,45 +401,65 @@ export default function App() {
   const addToHistory = async (movie: Movie) => {
     if (!user) return;
     
-    // UI Güncelle
     const filtered = watchHistory.filter(m => m.id !== movie.id);
     const newHistory = [movie, ...filtered];
     setWatchHistory(newHistory);
 
-    // DB Güncelle
     const userDocRef = doc(db, "users", user.uid);
     try {
-      // Geçmiş sürekli değiştiği için tüm array'i güncellemek daha sağlıklıdır
       await setDoc(userDocRef, { watchHistory: newHistory }, { merge: true });
     } catch (err) {
       console.error("Geçmiş kaydedilemedi:", err);
     }
   };
 
-  // --- UI YARDIMCILARI ---
+  // --- UI & OYNATICI YARDIMCILARI ---
+  const isTvShow = (movie: Movie | null) => {
+    if (!movie) return false;
+    return movie.media_type === 'tv' || (!movie.media_type && !movie.title);
+  };
+
   const handleMovieClick = (movie: Movie) => {
     setSelectedMovie(movie);
     setIsPlaying(false);
+    setActiveServer('binge');
+    setSeason(1);
+    setEpisode(1);
   };
 
   const startVideo = () => {
     setIsPlaying(true);
     if (selectedMovie) {
-        addToHistory(selectedMovie);
+      addToHistory(selectedMovie);
     }
   };
 
   const getVideoSource = (movie: Movie | null) => {
     if (!movie) return "";
-    const type = movie.media_type === 'tv' || (!movie.media_type && !movie.title) ? 'tv' : 'movie'; 
+    const isTv = isTvShow(movie);
     const id = movie.id;
-    return `https://vidsrc.to/embed/${type}/${id}`;
+
+    if (activeServer === 'binge') {
+      return isTv
+        ? `https://bingeapi.st/embed/tv/${id}/${season}/${episode}?color=dc2626`
+        : `https://bingeapi.st/embed/movie/${id}?color=dc2626`;
+    }
+
+    if (activeServer === 'vidlink') {
+      return isTv
+        ? `https://vidlink.pro/tv/${id}/${season}/${episode}`
+        : `https://vidlink.pro/movie/${id}`;
+    }
+
+    return isTv
+      ? `https://vidsrc.xyz/embed/tv/${id}/${season}-${episode}`
+      : `https://vidsrc.xyz/embed/movie/${id}`;
   };
 
   const getImage = (path?: string, size = 'original') => path ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 
   const getYear = (movie: Movie) => {
-     return movie.release_date?.split('-')[0] || movie.first_air_date?.split('-')[0] || '';
+    return movie.release_date?.split('-')[0] || movie.first_air_date?.split('-')[0] || '';
   };
 
   const scrollCategories = (direction: 'left' | 'right') => {
@@ -492,10 +491,10 @@ export default function App() {
             
             {/* MOBİL ARAMA İKONU */}
             <button 
-                onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
-                className="md:hidden text-white hover:text-red-500 transition"
+              onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
+              className="md:hidden text-white hover:text-red-500 transition"
             >
-               {isMobileSearchOpen ? <X size={24} /> : <Search size={24} />}
+              {isMobileSearchOpen ? <X size={24} /> : <Search size={24} />}
             </button>
 
             {/* MASAÜSTÜ ARAMA */}
@@ -513,16 +512,16 @@ export default function App() {
                   <span className="text-sm font-medium hidden md:block">{userProfile.name}</span>
                 </div>
                 {showProfileMenu && (
-                   <div className="absolute right-0 top-12 w-48 bg-[#181818] border border-gray-700 rounded-lg shadow-xl py-2 animate-in fade-in zoom-in-95 duration-200">
-                      <div className="px-4 py-2 border-b border-gray-700 mb-2">
-                        <p className="text-xs text-gray-400">Hoşgeldin,</p>
-                        <p className="font-bold truncate">{userProfile.name} {userProfile.surname}</p>
-                      </div>
-                      <button onClick={() => {setActiveCategory('mylist'); setShowProfileMenu(false); setIsMobileSearchOpen(false);}} className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center gap-2 text-sm"><Heart size={16} /> Listem ({myList.length})</button>
-                      <button onClick={() => {setActiveCategory('history'); setShowProfileMenu(false); setIsMobileSearchOpen(false);}} className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center gap-2 text-sm"><History size={16} /> Geçmiş</button>
-                      <div className="border-t border-gray-700 my-1"></div>
-                      <button onClick={handleLogout} className="w-full text-left px-4 py-2 hover:bg-red-900/30 text-red-500 flex items-center gap-2 text-sm"><LogOut size={16} /> Çıkış Yap</button>
-                   </div>
+                  <div className="absolute right-0 top-12 w-48 bg-[#181818] border border-gray-700 rounded-lg shadow-xl py-2 animate-in fade-in zoom-in-95 duration-200">
+                    <div className="px-4 py-2 border-b border-gray-700 mb-2">
+                      <p className="text-xs text-gray-400">Hoşgeldin,</p>
+                      <p className="font-bold truncate">{userProfile.name} {userProfile.surname}</p>
+                    </div>
+                    <button onClick={() => {setActiveCategory('mylist'); setShowProfileMenu(false); setIsMobileSearchOpen(false);}} className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center gap-2 text-sm"><Heart size={16} /> Listem ({myList.length})</button>
+                    <button onClick={() => {setActiveCategory('history'); setShowProfileMenu(false); setIsMobileSearchOpen(false);}} className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center gap-2 text-sm"><History size={16} /> Geçmiş</button>
+                    <div className="border-t border-gray-700 my-1"></div>
+                    <button onClick={handleLogout} className="w-full text-left px-4 py-2 hover:bg-red-900/30 text-red-500 flex items-center gap-2 text-sm"><LogOut size={16} /> Çıkış Yap</button>
+                  </div>
                 )}
               </div>
             ) : (
@@ -534,18 +533,18 @@ export default function App() {
         {/* --- MOBİL ARAMA INPUTU --- */}
         {isMobileSearchOpen && (
           <div className="md:hidden px-4 pb-4 animate-in slide-in-from-top-2 fade-in duration-200">
-             <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg px-3 py-2">
-                <Search className="text-gray-400 w-5 h-5" />
-                <input 
-                  type="text" 
-                  value={query} 
-                  onChange={(e) => setQuery(e.target.value)} 
-                  placeholder="CineAlp'te ara..." 
-                  className="bg-transparent border-none outline-none text-white placeholder-gray-500 ml-2 w-full"
-                  autoFocus
-                />
-                {query && <button onClick={() => setQuery('')}><X className="text-gray-400 w-5 h-5" /></button>}
-             </div>
+            <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg px-3 py-2">
+              <Search className="text-gray-400 w-5 h-5" />
+              <input 
+                type="text" 
+                value={query} 
+                onChange={(e) => setQuery(e.target.value)} 
+                placeholder="CineAlp'te ara..." 
+                className="bg-transparent border-none outline-none text-white placeholder-gray-500 ml-2 w-full"
+                autoFocus
+              />
+              {query && <button onClick={() => setQuery('')}><X className="text-gray-400 w-5 h-5" /></button>}
+            </div>
           </div>
         )}
 
@@ -576,13 +575,13 @@ export default function App() {
         <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-300">
           <div className="bg-black border border-white/10 rounded-lg w-full max-w-md relative shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-6 pb-2">
-               <button onClick={() => setShowAuthModal(false)} className="absolute top-4 right-4 text-gray-400 hover:text-white transition"><X /></button>
-               <h2 className="text-3xl font-bold mb-1">{authMode === 'login' ? 'Oturum Aç' : 'Kayıt Ol'}</h2>
-               {authError && (
-                 <div className="bg-red-500/10 border border-red-500 text-red-500 text-xs p-3 rounded mt-4 flex items-center gap-2">
-                   <Info size={16} /> {authError}
-                 </div>
-               )}
+              <button onClick={() => setShowAuthModal(false)} className="absolute top-4 right-4 text-gray-400 hover:text-white transition"><X /></button>
+              <h2 className="text-3xl font-bold mb-1">{authMode === 'login' ? 'Oturum Aç' : 'Kayıt Ol'}</h2>
+              {authError && (
+                <div className="bg-red-500/10 border border-red-500 text-red-500 text-xs p-3 rounded mt-4 flex items-center gap-2">
+                  <Info size={16} /> {authError}
+                </div>
+              )}
             </div>
             
             <div className="p-6 pt-2 overflow-y-auto custom-scrollbar">
@@ -612,16 +611,16 @@ export default function App() {
                   </div>
                 )}
                 {authMode === 'register' && (
-                   <div onClick={() => setCaptchaVerified(!captchaVerified)} className="bg-[#f9f9f9] border border-[#d3d3d3] rounded p-2 flex items-center gap-3 cursor-pointer w-fit pr-8 select-none">
-                      <div className={`w-6 h-6 border-2 rounded-sm flex items-center justify-center transition ${captchaVerified ? 'border-transparent' : 'border-[#c1c1c1] bg-white'}`}>
-                         {captchaVerified && <CheckSquare className="text-green-600 w-7 h-7" />}
-                      </div>
-                      <span className="text-[#222] text-sm font-medium">Ben robot değilim</span>
-                      <div className="flex flex-col items-center ml-4">
-                         <img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" className="w-5 h-5 opacity-60" alt="captcha" />
-                         <span className="text-[8px] text-[#555]">reCAPTCHA</span>
-                      </div>
-                   </div>
+                  <div onClick={() => setCaptchaVerified(!captchaVerified)} className="bg-[#f9f9f9] border border-[#d3d3d3] rounded p-2 flex items-center gap-3 cursor-pointer w-fit pr-8 select-none">
+                    <div className={`w-6 h-6 border-2 rounded-sm flex items-center justify-center transition ${captchaVerified ? 'border-transparent' : 'border-[#c1c1c1] bg-white'}`}>
+                      {captchaVerified && <CheckSquare className="text-green-600 w-7 h-7" />}
+                    </div>
+                    <span className="text-[#222] text-sm font-medium">Ben robot değilim</span>
+                    <div className="flex flex-col items-center ml-4">
+                      <img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" className="w-5 h-5 opacity-60" alt="captcha" />
+                      <span className="text-[8px] text-[#555]">reCAPTCHA</span>
+                    </div>
+                  </div>
                 )}
                 <button type="submit" disabled={authLoading} className="w-full bg-red-600 hover:bg-red-700 disabled:bg-red-900 disabled:cursor-not-allowed text-white font-bold py-3 rounded mt-2 transition flex justify-center items-center gap-2">
                   {authLoading && <Loader2 className="animate-spin" size={20} />}
@@ -645,9 +644,9 @@ export default function App() {
       {!query && heroMovie && activeCategory !== 'mylist' && activeCategory !== 'history' && (
         <div className="relative h-[70vh] md:h-[85vh] w-full animate-in fade-in duration-700">
           <div className="absolute inset-0">
-             <img src={getImage(heroMovie.backdrop_path, 'original') || ''} alt="Hero" className="w-full h-full object-cover" />
-             <div className="absolute inset-0 bg-gradient-to-r from-[#141414] via-[#141414]/30 to-transparent"></div>
-             <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/10 to-transparent"></div>
+            <img src={getImage(heroMovie.backdrop_path, 'original') || ''} alt="Hero" className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#141414] via-[#141414]/30 to-transparent"></div>
+            <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/10 to-transparent"></div>
           </div>
 
           <div className="absolute bottom-[25%] left-4 md:left-10 max-w-3xl space-y-5 z-10">
@@ -680,11 +679,11 @@ export default function App() {
         ) : (
           <>
             {movies.length === 0 ? (
-               <div className="text-center py-24 text-gray-500 flex flex-col items-center gap-4">
-                 <Film size={64} className="opacity-20" />
-                 <p className="text-2xl font-light">Burada henüz bir içerik yok.</p>
-                 {activeCategory === 'mylist' && <p className="text-sm">Filmleri beğenerek listenize ekleyebilirsiniz.</p>}
-               </div>
+              <div className="text-center py-24 text-gray-500 flex flex-col items-center gap-4">
+                <Film size={64} className="opacity-20" />
+                <p className="text-2xl font-light">Burada henüz bir içerik yok.</p>
+                {activeCategory === 'mylist' && <p className="text-sm">Filmleri beğenerek listenize ekleyebilirsiniz.</p>}
+              </div>
             ) : (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-10">
@@ -695,20 +694,20 @@ export default function App() {
                         
                         {/* Yıl Etiketi */}
                         {getYear(movie) && (
-                            <div className="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-lg z-20">
-                                {getYear(movie)}
-                            </div>
+                          <div className="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-lg z-20">
+                            {getYear(movie)}
+                          </div>
                         )}
 
                         <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-3 backdrop-blur-[2px]">
-                           <div className="bg-white p-3 rounded-full shadow-lg transform scale-0 group-hover:scale-100 transition duration-300 hover:bg-gray-200">
-                              <Play fill="black" size={24} className="text-black ml-1" />
-                           </div>
-                           <div className="flex gap-2">
-                             <button onClick={(e) => toggleMyList(movie, e)} className="p-2 rounded-full border-2 border-gray-400 hover:border-white hover:bg-white/20 transition text-white" title="Listeme Ekle">
-                                {isInList(movie.id) ? <Check size={16} /> : <Plus size={16} />}
-                             </button>
-                           </div>
+                          <div className="bg-white p-3 rounded-full shadow-lg transform scale-0 group-hover:scale-100 transition duration-300 hover:bg-gray-200">
+                            <Play fill="black" size={24} className="text-black ml-1" />
+                          </div>
+                          <div className="flex gap-2">
+                            <button onClick={(e) => toggleMyList(movie, e)} className="p-2 rounded-full border-2 border-gray-400 hover:border-white hover:bg-white/20 transition text-white" title="Listeme Ekle">
+                              {isInList(movie.id) ? <Check size={16} /> : <Plus size={16} />}
+                            </button>
+                          </div>
                         </div>
                         {movie.vote_average !== undefined && movie.vote_average > 0 && (
                           <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-bold text-green-400 border border-green-500/30">
@@ -717,7 +716,7 @@ export default function App() {
                         )}
                       </div>
                       <div className="px-1 mt-1">
-                         <h3 className="text-sm font-medium text-gray-200 truncate group-hover:text-red-500 transition-colors">{movie.title || movie.name}</h3>
+                        <h3 className="text-sm font-medium text-gray-200 truncate group-hover:text-red-500 transition-colors">{movie.title || movie.name}</h3>
                       </div>
                     </div>
                   ))}
@@ -725,16 +724,16 @@ export default function App() {
 
                 {/* DAHA FAZLA GÖSTER BUTONU */}
                 {activeCategory !== 'mylist' && activeCategory !== 'history' && (
-                    <div className="w-full flex justify-center py-10">
-                        <button 
-                            onClick={handleLoadMore} 
-                            disabled={loadingMore}
-                            className="bg-gray-800 hover:bg-gray-700 text-white px-8 py-3 rounded-full font-bold transition flex items-center gap-2 disabled:opacity-50"
-                        >
-                            {loadingMore ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
-                            {loadingMore ? 'Yükleniyor...' : 'Daha Fazla Göster'}
-                        </button>
-                    </div>
+                  <div className="w-full flex justify-center py-10">
+                    <button 
+                      onClick={handleLoadMore} 
+                      disabled={loadingMore}
+                      className="bg-gray-800 hover:bg-gray-700 text-white px-8 py-3 rounded-full font-bold transition flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {loadingMore ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
+                      {loadingMore ? 'Yükleniyor...' : 'Daha Fazla Göster'}
+                    </button>
+                  </div>
                 )}
               </>
             )}
@@ -746,11 +745,70 @@ export default function App() {
       {selectedMovie && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-in fade-in duration-300">
           <div className="bg-[#181818] w-full max-w-6xl h-[90vh] rounded-xl overflow-hidden shadow-2xl relative flex flex-col ring-1 ring-white/10">
-            <button onClick={() => setSelectedMovie(null)} className="absolute top-4 right-4 z-50 bg-black/60 text-white p-2 rounded-full hover:bg-red-600 hover:text-white transition backdrop-blur-md group"><X size={24} className="group-hover:rotate-90 transition duration-300" /></button>
+            <button onClick={() => setSelectedMovie(null)} className="absolute top-3 right-3 z-50 bg-black/60 text-white p-2 rounded-full hover:bg-red-600 hover:text-white transition backdrop-blur-md group"><X size={22} className="group-hover:rotate-90 transition duration-300" /></button>
 
             {isPlaying ? (
-              <div className="w-full h-full bg-black" >
-                 <iframe src={getVideoSource(selectedMovie)} className="w-full h-full" allowFullScreen  allow="autoplay; encrypted-media" title="Player"></iframe>
+              <div className="w-full h-full bg-black flex flex-col">
+                {/* KAYNAK & SEZON/BÖLÜM ÇUBUĞU */}
+                <div className="bg-[#141414] border-b border-white/10 px-4 py-2.5 pr-16 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-gray-400">Kaynak:</span>
+                    <button
+                      onClick={() => setActiveServer('binge')}
+                      className={`px-3 py-1 rounded text-xs font-bold transition ${activeServer === 'binge' ? 'bg-red-600 text-white' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                    >
+                      BingeAPI
+                    </button>
+                    <button
+                      onClick={() => setActiveServer('vidlink')}
+                      className={`px-3 py-1 rounded text-xs font-bold transition ${activeServer === 'vidlink' ? 'bg-red-600 text-white' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                    >
+                      VidLink
+                    </button>
+                    <button
+                      onClick={() => setActiveServer('vidsrc')}
+                      className={`px-3 py-1 rounded text-xs font-bold transition ${activeServer === 'vidsrc' ? 'bg-red-600 text-white' : 'bg-white/10 text-gray-300 hover:bg-white/20'}`}
+                    >
+                      Yedek
+                    </button>
+                  </div>
+
+                  {/* Sadece Diziler İçin Sezon/Bölüm Seçici */}
+                  {isTvShow(selectedMovie) && (
+                    <div className="flex items-center gap-3 text-xs">
+                      <label className="flex items-center gap-1.5 text-gray-400">
+                        Sezon:
+                        <input
+                          type="number"
+                          min={1}
+                          value={season}
+                          onChange={(e) => setSeason(Math.max(1, Number(e.target.value) || 1))}
+                          className="w-14 bg-[#222] border border-white/10 rounded px-2 py-1 text-white text-center outline-none focus:border-red-600"
+                        />
+                      </label>
+                      <label className="flex items-center gap-1.5 text-gray-400">
+                        Bölüm:
+                        <input
+                          type="number"
+                          min={1}
+                          value={episode}
+                          onChange={(e) => setEpisode(Math.max(1, Number(e.target.value) || 1))}
+                          className="w-14 bg-[#222] border border-white/10 rounded px-2 py-1 text-white text-center outline-none focus:border-red-600"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* VİDEO OYNATICI */}
+                <iframe
+                  key={getVideoSource(selectedMovie)}
+                  src={getVideoSource(selectedMovie)}
+                  className="w-full flex-grow"
+                  allowFullScreen
+                  allow="autoplay; encrypted-media"
+                  title="Player"
+                ></iframe>
               </div>
             ) : (
               <div className="flex flex-col h-full overflow-y-auto custom-scrollbar">
@@ -759,28 +817,28 @@ export default function App() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#181818] via-transparent to-transparent"></div>
                   
                   <div className="absolute bottom-0 left-0 p-6 md:p-12 w-full z-10 flex flex-col gap-4">
-                     <h2 className="text-4xl md:text-6xl font-black text-white drop-shadow-2xl leading-none tracking-tight">{selectedMovie.title || selectedMovie.name}</h2>
-                     <div className="flex items-center gap-4 mt-2">
-                       <button onClick={startVideo} className="bg-red-600 text-white px-8 py-3 rounded-lg font-bold hover:bg-red-700 hover:scale-105 transition transform flex items-center gap-3 shadow-xl shadow-red-900/40 text-lg">
-                         <Play fill="currentColor" size={24} /> HEMEN İZLE
-                       </button>
-                       <button onClick={(e) => toggleMyList(selectedMovie, e)} className="bg-white/10 backdrop-blur-md border border-white/20 text-white px-4 py-3 rounded-lg font-bold hover:bg-white/20 transition flex items-center gap-2">
-                         {isInList(selectedMovie.id) ? <Check size={24} /> : <Plus size={24} />}
-                       </button>
-                     </div>
+                    <h2 className="text-4xl md:text-6xl font-black text-white drop-shadow-2xl leading-none tracking-tight">{selectedMovie.title || selectedMovie.name}</h2>
+                    <div className="flex items-center gap-4 mt-2">
+                      <button onClick={startVideo} className="bg-red-600 text-white px-8 py-3 rounded-lg font-bold hover:bg-red-700 hover:scale-105 transition transform flex items-center gap-3 shadow-xl shadow-red-900/40 text-lg">
+                        <Play fill="currentColor" size={24} /> HEMEN İZLE
+                      </button>
+                      <button onClick={(e) => toggleMyList(selectedMovie, e)} className="bg-white/10 backdrop-blur-md border border-white/20 text-white px-4 py-3 rounded-lg font-bold hover:bg-white/20 transition flex items-center gap-2">
+                        {isInList(selectedMovie.id) ? <Check size={24} /> : <Plus size={24} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 <div className="p-6 md:p-12 grid md:grid-cols-[2fr_1fr] gap-10 bg-[#181818] flex-grow">
-                   <div>
-                     <h3 className="text-xl font-bold text-white mb-3 flex items-center gap-2"><Info size={20} className="text-red-500" /> Özet</h3>
-                     <p className="text-gray-300 leading-relaxed text-lg font-light">{selectedMovie.overview || "Özet bulunamadı."}</p>
-                   </div>
-                   <div className="space-y-4 bg-[#202020] p-6 rounded-xl h-fit border border-white/5">
-                      <div className="flex justify-between items-center border-b border-gray-700 pb-3"><span className="text-gray-400 text-sm">Yıl</span><span className="text-white font-medium">{selectedMovie.release_date?.split('-')[0] || selectedMovie.first_air_date?.split('-')[0]}</span></div>
-                      <div className="flex justify-between items-center border-b border-gray-700 pb-3"><span className="text-gray-400 text-sm">Dil</span><span className="uppercase text-white font-medium bg-white/10 px-2 py-0.5 rounded text-xs">{selectedMovie.original_language}</span></div>
-                      <div className="flex justify-between items-center"><span className="text-gray-400 text-sm">Puan</span><span className="text-green-400 font-bold">{selectedMovie.vote_average?.toFixed(1)}</span></div>
-                   </div>
+                  <div>
+                    <h3 className="text-xl font-bold text-white mb-3 flex items-center gap-2"><Info size={20} className="text-red-500" /> Özet</h3>
+                    <p className="text-gray-300 leading-relaxed text-lg font-light">{selectedMovie.overview || "Özet bulunamadı."}</p>
+                  </div>
+                  <div className="space-y-4 bg-[#202020] p-6 rounded-xl h-fit border border-white/5">
+                    <div className="flex justify-between items-center border-b border-gray-700 pb-3"><span className="text-gray-400 text-sm">Yıl</span><span className="text-white font-medium">{selectedMovie.release_date?.split('-')[0] || selectedMovie.first_air_date?.split('-')[0]}</span></div>
+                    <div className="flex justify-between items-center border-b border-gray-700 pb-3"><span className="text-gray-400 text-sm">Dil</span><span className="uppercase text-white font-medium bg-white/10 px-2 py-0.5 rounded text-xs">{selectedMovie.original_language}</span></div>
+                    <div className="flex justify-between items-center"><span className="text-gray-400 text-sm">Puan</span><span className="text-green-400 font-bold">{selectedMovie.vote_average?.toFixed(1)}</span></div>
+                  </div>
                 </div>
               </div>
             )}
